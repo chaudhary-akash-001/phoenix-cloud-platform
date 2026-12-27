@@ -1,3 +1,4 @@
+
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -19,9 +20,12 @@ spec:
         app: phoenix-core
 
     spec:
+      serviceAccountName: phoenix-core
+      automountServiceAccountToken: true
+
       containers:
         - name: phoenix-core
-          image: docker.io/library/phoenix-core:v0.1.0
+          image: docker.io/library/phoenix-core:v0.2.0
           imagePullPolicy: Never
 
           ports:

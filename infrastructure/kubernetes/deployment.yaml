@@ -25,7 +25,7 @@ spec:
 
       containers:
         - name: phoenix-core
-          image: docker.io/library/phoenix-core:v0.2.0
+          image: docker.io/library/phoenix-core:v0.5.0
           imagePullPolicy: Never
 
           ports:

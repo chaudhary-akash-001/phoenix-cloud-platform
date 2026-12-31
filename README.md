@@ -199,6 +199,27 @@ npm run build
 
 The generated production files are placed in `frontend/dist/`.
 
+## End-to-End Verification
+
+PHOENIX dashboard operations were tested against the local single-node K3s cluster.
+
+Verified scenarios:
+
+- Created the `phoenix-ui-test` application through the React dashboard.
+- Verified its Kubernetes Deployment, Pod, and Service.
+- Confirmed the application Pod reached Ready status.
+- Verified the Service received a Pod endpoint.
+- Scaled the test application from 1 to 2 replicas and back to 1 through the dashboard.
+- Deleted the test application through the dashboard.
+- Confirmed its Deployment, Pod, and Service were removed.
+- Confirmed the original `phoenix-demo` application remained available.
+- Verified invalid application names and `latest` image tags were rejected with HTTP 422.
+- Verified duplicate application creation was rejected with HTTP 409.
+- Verified the API health endpoint returned HTTP 200.
+- Confirmed `npm run lint` and `npm run build` completed successfully.
+
+These tests demonstrate the core application management workflow in the local development environment. They do not represent production-scale testing.
+
 ## Example API Requests
 
 ### Create an application
@@ -259,21 +280,22 @@ PHOENIX incorporates several Kubernetes security controls:
 
 ## Current Project Status
 
-**Version:** 0.6.0 (development)
+**Version:** 0.7.0 (end-to-end verification completed; release pending)
 
 Implemented and verified:
 
-- FastAPI backend.
+- FastAPI backend and REST API.
+- Docker-based application deployment.
 - Kubernetes deployment and service management.
-- Application listing and replica scaling API.
-- Application log retrieval API.
-- Docker-based demo application.
-- Local K3s deployment.
-- React dashboard.
-- Dashboard-to-FastAPI integration.
-- Deployment listing in the dashboard.
-- Application logs viewer.
+- Application listing, scaling, deletion, and log retrieval.
+- Deployment request and Docker image validation.
+- Kubernetes application security controls.
+- React self-service cloud dashboard.
+- Dashboard integration with the FastAPI backend.
+- Dashboard Create, Scale, and Delete operations.
+- Application status and deployment statistics.
 - Frontend ESLint and production build checks.
+- End-to-end testing on a local K3s cluster.
 
 ## Current Limitations
 
@@ -284,7 +306,7 @@ Implemented and verified:
 - Automated Docker image builds are not implemented.
 - Production AWS deployment is not implemented.
 - Automated autoscaling and monitoring are planned, not implemented.
-- Create, scale, and delete dashboard actions still require end-to-end testing.
+- End-to-end verification has been performed locally; production-scale testing remains outstanding.
 
 ## Roadmap
 
@@ -296,7 +318,7 @@ Implemented and verified:
 - [x] Application logging API
 - [x] React-based cloud dashboard
 - [x] Frontend-to-backend API integration
-- [ ] End-to-end testing of dashboard deployment controls
+- [x] End-to-end testing of dashboard deployment controls
 - [ ] GitHub repository integration
 - [ ] Automated Docker image builds
 - [ ] Application routing and custom URLs

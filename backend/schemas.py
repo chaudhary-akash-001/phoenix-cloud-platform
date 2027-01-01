@@ -77,3 +77,9 @@ class ScaleRequest(BaseModel):
         le=3,
         description="Desired number of application replicas (1–3)"
     )
+class GitHubRepositoryRequest(BaseModel):
+    repository_url: str = Field(
+        min_length=1,
+        max_length=300,
+        description="HTTPS URL of a public GitHub repository"
+    )

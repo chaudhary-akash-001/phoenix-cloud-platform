@@ -1,0 +1,167 @@
+
+apiVersion: batch/v1
+kind: Job
+
+metadata:
+  name: phoenix-core-github-build
+  namespace: phoenix-builds
+
+  labels:
+    app.kubernetes.io/name: phoenix-core-github-build
+    app.kubernetes.io/managed-by: phoenix
+
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 900
+  ttlSecondsAfterFinished: 3600
+
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: phoenix-core-github-build
+
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+
+      initContainers:
+        - name: checkout-source
+
+          image: alpine/git:v2.56.1
+          imagePullPolicy: IfNotPresent
+
+          command:
+            - /bin/sh
+            - -ec
+
+          args:
+            - |
+              echo "Checking out PHOENIX main branch..."
+
+              git clone \
+                --depth 1 \
+                --single-branch \
+                --branch main \
+                https://github.com/chaudhary-akash-001/phoenix-cloud-platform.git \
+                /source
+
+              echo "Verifying repository files..."
+
+              test -f /source/backend/Dockerfile
+              test -f /source/backend/requirements.txt
+
+              ACTUAL_COMMIT="$(git -c safe.directory=/source -C /source rev-parse HEAD)"
+
+              echo "Checked out commit: ${ACTUAL_COMMIT}"
+
+              echo "SOURCE_CHECKOUT_SUCCESSFUL"
+
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+
+            capabilities:
+              drop:
+                - ALL
+
+            seccompProfile:
+              type: RuntimeDefault
+
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+
+            limits:
+              cpu: 250m
+              memory: 256Mi
+
+          volumeMounts:
+            - name: source
+              mountPath: /source
+
+      containers:
+        - name: buildkit
+
+          image: moby/buildkit:v0.35.2-rootless
+          imagePullPolicy: IfNotPresent
+
+          env:
+            - name: BUILDKITD_FLAGS
+              value: --oci-worker-no-process-sandbox
+
+          command:
+            - /bin/sh
+            - -ec
+
+          args:
+            - |
+              echo "Starting PHOENIX backend image build..."
+
+              test -f /source/backend/Dockerfile
+              test -f /source/backend/requirements.txt
+
+              buildctl-daemonless.sh build \
+                --progress=plain \
+                --frontend dockerfile.v0 \
+                --local context=/source/backend \
+                --local dockerfile=/source/backend \
+                --output type=oci,name=docker.io/library/phoenix-core-build-test:main,dest=/output/phoenix-core-build-test.tar
+
+              echo "PHOENIX_CORE_BUILD_SUCCESSFUL"
+
+              ls -lh /output/phoenix-core-build-test.tar
+
+              echo "Keeping the output available for extraction..."
+
+              sleep 300
+
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+
+            seccompProfile:
+              type: Unconfined
+
+            appArmorProfile:
+              type: Unconfined
+
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+
+            limits:
+              cpu: "1"
+              memory: 1Gi
+
+          volumeMounts:
+            - name: source
+              mountPath: /source
+              readOnly: true
+
+            - name: output
+              mountPath: /output
+
+            - name: buildkit-storage
+              mountPath: /home/user/.local/share/buildkit
+
+      volumes:
+        - name: source
+          emptyDir:
+            sizeLimit: 1Gi
+
+        - name: output
+          emptyDir:
+            sizeLimit: 2Gi
+
+        - name: buildkit-storage
+          emptyDir:
+            sizeLimit: 2Gi

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import './App.css'
 
 const API = ''
+const BUILD_NAME = 'phoenix-core-github-build'
 
 async function apiRequest(path, options = {}) {
   const response = await fetch(`${API}${path}`, {
@@ -32,9 +33,25 @@ function App() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [creating, setCreating] = useState(false)
+
   const [logs, setLogs] = useState(null)
   const [logsLoading, setLogsLoading] = useState(false)
   const [selectedLogApp, setSelectedLogApp] = useState('')
+
+  // GitHub repository state.
+  const [githubUrl, setGithubUrl] = useState('')
+  const [githubRepository, setGithubRepository] = useState(null)
+  const [githubLoading, setGithubLoading] = useState(false)
+  const [githubError, setGithubError] = useState('')
+
+  // Build management state.
+  const [builds, setBuilds] = useState([])
+  const [buildLoading, setBuildLoading] = useState(false)
+  const [buildCreating, setBuildCreating] = useState(false)
+  const [buildError, setBuildError] = useState('')
+  const [buildMessage, setBuildMessage] = useState('')
+  const [buildLogs, setBuildLogs] = useState(null)
+  const [buildLogsLoading, setBuildLogsLoading] = useState(false)
 
   const [form, setForm] = useState({
     name: '',
@@ -43,6 +60,7 @@ function App() {
     container_port: 8000,
   })
 
+  // Load deployments.
   const loadDeployments = useCallback(async () => {
     try {
       const data = await apiRequest('/api/v1/deployments')
@@ -55,7 +73,22 @@ function App() {
     }
   }, [])
 
-  // Initial API request and automatic refresh.
+  // Load build status.
+  const loadBuilds = useCallback(async () => {
+    setBuildLoading(true)
+
+    try {
+      const data = await apiRequest('/api/v1/builds')
+      setBuilds(data.builds || [])
+      setBuildError('')
+    } catch (err) {
+      setBuildError(err.message)
+    } finally {
+      setBuildLoading(false)
+    }
+  }, [])
+
+  // Initial loading and automatic refresh.
   useEffect(() => {
     let active = true
 
@@ -68,30 +101,54 @@ function App() {
           setError('')
         }
       } catch (err) {
-        if (active) {
-          setError(err.message)
-        }
+        if (active) setError(err.message)
       } finally {
-        if (active) {
-          setLoading(false)
-        }
+        if (active) setLoading(false)
       }
     }
 
     initialLoad()
 
-    const interval = setInterval(() => {
-      if (active) {
-        loadDeployments()
-      }
+    const deploymentInterval = setInterval(() => {
+      if (active) loadDeployments()
     }, 10000)
 
     return () => {
       active = false
-      clearInterval(interval)
+      clearInterval(deploymentInterval)
     }
   }, [loadDeployments])
 
+  // Refresh builds independently.
+  useEffect(() => {
+    let active = true
+
+    const initialLoad = async () => {
+      try {
+        const data = await apiRequest('/api/v1/builds')
+
+        if (active) {
+          setBuilds(data.builds || [])
+          setBuildError('')
+        }
+      } catch (err) {
+        if (active) setBuildError(err.message)
+      }
+    }
+
+    initialLoad()
+
+    const buildInterval = setInterval(() => {
+      if (active) loadBuilds()
+    }, 10000)
+
+    return () => {
+      active = false
+      clearInterval(buildInterval)
+    }
+  }, [loadBuilds])
+
+  // Update deployment form.
   const updateField = (event) => {
     const { name, value } = event.target
 
@@ -104,9 +161,37 @@ function App() {
     }))
   }
 
-  // Create a Kubernetes deployment.
+  // Validate GitHub repository.
+  const validateGithubRepository = async (event) => {
+    event.preventDefault()
+
+    setGithubLoading(true)
+    setGithubError('')
+    setGithubRepository(null)
+
+    try {
+      const result = await apiRequest(
+        '/api/v1/github/repositories/validate',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            repository_url: githubUrl.trim(),
+          }),
+        }
+      )
+
+      setGithubRepository(result.repository)
+    } catch (err) {
+      setGithubError(err.message)
+    } finally {
+      setGithubLoading(false)
+    }
+  }
+
+  // Create Kubernetes deployment.
   const createDeployment = async (event) => {
     event.preventDefault()
+
     setCreating(true)
     setError('')
     setMessage('')
@@ -137,7 +222,7 @@ function App() {
     }
   }
 
-  // Change the number of replicas.
+  // Scale deployment.
   const scaleDeployment = async (name, replicas) => {
     setError('')
     setMessage('')
@@ -155,7 +240,7 @@ function App() {
     }
   }
 
-  // Delete a deployment after confirmation.
+  // Delete deployment.
   const deleteDeployment = async (name) => {
     const confirmed = window.confirm(
       `Are you sure you want to delete "${name}"?`
@@ -203,6 +288,83 @@ function App() {
     }
   }
 
+  // Start the approved PHOENIX build.
+  const startBuild = async () => {
+    const confirmed = window.confirm(
+      'Start the PHOENIX GitHub build?'
+    )
+
+    if (!confirmed) return
+
+    setBuildCreating(true)
+    setBuildError('')
+    setBuildMessage('')
+    setBuildLogs(null)
+
+    try {
+      const result = await apiRequest('/api/v1/builds', {
+        method: 'POST',
+      })
+
+      setBuildMessage(
+        result.message || 'Build submitted successfully.'
+      )
+
+      await loadBuilds()
+    } catch (err) {
+      setBuildError(err.message)
+    } finally {
+      setBuildCreating(false)
+    }
+  }
+
+  // Load logs for a build.
+  const showBuildLogs = async (buildName) => {
+    setBuildLogs(null)
+    setBuildLogsLoading(true)
+    setBuildError('')
+
+    try {
+      const data = await apiRequest(
+        `/api/v1/builds/${buildName}/logs?tail_lines=200`
+      )
+
+      setBuildLogs(data)
+    } catch (err) {
+      setBuildError(err.message)
+    } finally {
+      setBuildLogsLoading(false)
+    }
+  }
+
+  // Remove a build Job.
+  const removeBuild = async (buildName) => {
+    const confirmed = window.confirm(
+      'Delete the PHOENIX build Job? This removes its Job and associated Pod; it does not preserve its logs.'
+    )
+
+    if (!confirmed) return
+
+    setBuildError('')
+    setBuildMessage('')
+    setBuildLogs(null)
+
+    try {
+      const result = await apiRequest(
+        `/api/v1/builds/${buildName}`,
+        { method: 'DELETE' }
+      )
+
+      setBuildMessage(
+        result.message || 'Build Job deletion requested.'
+      )
+
+      await loadBuilds()
+    } catch (err) {
+      setBuildError(err.message)
+    }
+  }
+
   const readyCount = deployments.filter(
     (item) => item.status === 'Ready'
   ).length
@@ -212,6 +374,16 @@ function App() {
     0
   )
 
+  const currentBuild = builds.find(
+    (item) => item.id === BUILD_NAME
+  )
+
+  const buildStatusClass = (status) => {
+    if (status === 'Succeeded') return 'ready'
+    if (status === 'Failed') return 'pending'
+    return 'pending'
+  }
+
   return (
     <div className="app-shell">
 
@@ -219,6 +391,7 @@ function App() {
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-icon">P</div>
+
           <div>
             <h2>PHOENIX</h2>
             <span>CLOUD PLATFORM</span>
@@ -231,6 +404,16 @@ function App() {
           <a href="#overview" className="nav-item active">
             <span>◫</span>
             Overview
+          </a>
+
+          <a href="#github" className="nav-item">
+            <span>⌘</span>
+            GitHub Repositories
+          </a>
+
+          <a href="#builds" className="nav-item">
+            <span>⚙</span>
+            Build Management
           </a>
 
           <a href="#deployments" className="nav-item">
@@ -252,25 +435,26 @@ function App() {
         <div className="sidebar-bottom">
           <div className="cluster-card">
             <div className="cluster-dot" />
+
             <div>
               <strong>Kubernetes</strong>
               <span>Cluster connected</span>
             </div>
           </div>
 
-          <div className="version">PHOENIX v0.6.0</div>
+          <div className="version">PHOENIX v0.7.0</div>
         </div>
       </aside>
 
       {/* Main content */}
       <main className="main-content">
 
-        {/* Header */}
         <header className="topbar">
           <div>
             <div className="breadcrumb">
               PHOENIX / WORKSPACE
             </div>
+
             <h1>Cloud Dashboard</h1>
           </div>
 
@@ -286,10 +470,11 @@ function App() {
 
         <div className="content" id="overview">
 
-          {/* Error message */}
+          {/* General errors */}
           {error && (
-            <div className="alert error-alert">
+            <div className="alert error-alert" role="alert">
               <span>{error}</span>
+
               <button
                 type="button"
                 onClick={() => setError('')}
@@ -300,10 +485,10 @@ function App() {
             </div>
           )}
 
-          {/* Success message */}
           {message && (
-            <div className="alert success-alert">
+            <div className="alert success-alert" role="status">
               <span>{message}</span>
+
               <button
                 type="button"
                 onClick={() => setMessage('')}
@@ -314,14 +499,16 @@ function App() {
             </div>
           )}
 
-          {/* Statistics */}
+          {/* Dashboard statistics */}
           <section className="stats-grid">
 
             <div className="stat-card">
               <span className="stat-label">
                 Total Deployments
               </span>
+
               <strong>{deployments.length}</strong>
+
               <span className="stat-note">
                 Applications in phoenix-apps
               </span>
@@ -331,7 +518,9 @@ function App() {
               <span className="stat-label">
                 Ready Deployments
               </span>
+
               <strong>{readyCount}</strong>
+
               <span className="stat-note">
                 Successfully running
               </span>
@@ -341,7 +530,9 @@ function App() {
               <span className="stat-label">
                 Ready Replicas
               </span>
+
               <strong>{totalReplicas}</strong>
+
               <span className="stat-note">
                 Available application instances
               </span>
@@ -351,13 +542,352 @@ function App() {
               <span className="stat-label">
                 Platform Status
               </span>
+
               <strong className="platform-status">
                 Online
               </strong>
+
               <span className="stat-note">
                 Kubernetes API responding
               </span>
             </div>
+
+          </section>
+
+          {/* GitHub integration */}
+          <section className="panel" id="github">
+
+            <div className="section-heading">
+              <div>
+                <h2>Connect GitHub Repository</h2>
+
+                <p>
+                  Connect a public GitHub repository to PHOENIX.
+                </p>
+              </div>
+
+              <span className="panel-tag">GITHUB</span>
+            </div>
+
+            <form
+              className="github-form"
+              onSubmit={validateGithubRepository}
+            >
+              <label>
+                Public GitHub Repository URL
+
+                <input
+                  type="url"
+                  placeholder="https://github.com/owner/repository"
+                  value={githubUrl}
+                  onChange={(event) => {
+                    setGithubUrl(event.target.value)
+                    setGithubRepository(null)
+                    setGithubError('')
+                  }}
+                  required
+                />
+
+                <small>
+                  Enter an HTTPS URL for a public GitHub repository.
+                </small>
+              </label>
+
+              <button
+                type="submit"
+                className="primary-button"
+                disabled={githubLoading || !githubUrl.trim()}
+              >
+                {githubLoading
+                  ? 'Validating...'
+                  : 'Validate Repository'}
+              </button>
+            </form>
+
+            {githubError && (
+              <div className="alert error-alert" role="alert">
+                {githubError}
+              </div>
+            )}
+
+            {githubRepository && (
+              <div className="github-repository-card">
+
+                <div className="github-repository-header">
+                  <strong>
+                    {githubRepository.full_name}
+                  </strong>
+
+                  <span className="github-visibility">
+                    PUBLIC
+                  </span>
+                </div>
+
+                <p>
+                  {githubRepository.description ||
+                    'No repository description available.'}
+                </p>
+
+                <div className="github-repository-details">
+                  <span>
+                    <strong>Language:</strong>{' '}
+                    {githubRepository.language || 'Not specified'}
+                  </span>
+
+                  <span>
+                    <strong>Default branch:</strong>{' '}
+                    {githubRepository.default_branch || 'Not specified'}
+                  </span>
+                </div>
+
+                <a
+                  href={githubRepository.html_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open repository on GitHub ↗
+                </a>
+
+              </div>
+            )}
+
+          </section>
+
+          {/* Build Management */}
+          <section className="panel" id="builds">
+
+            <div className="section-heading">
+              <div>
+                <h2>Build Management</h2>
+
+                <p>
+                  Start and monitor the approved PHOENIX GitHub build.
+                </p>
+              </div>
+
+              <span className="panel-tag">BUILDKIT</span>
+            </div>
+
+            <div className="github-repository-card">
+              <strong>PHOENIX Core Build</strong>
+
+              <p>
+                Builds the PHOENIX backend from its configured public
+                GitHub repository.
+              </p>
+
+              <div className="github-repository-details">
+                <span>
+                  <strong>Namespace:</strong> phoenix-builds
+                </span>
+
+                <span>
+                  <strong>Source:</strong> main
+                </span>
+              </div>
+
+              <a
+                href="https://github.com/chaudhary-akash-001/phoenix-cloud-platform"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                View source repository ↗
+              </a>
+            </div>
+
+            {buildError && (
+              <div className="alert error-alert" role="alert">
+                <span>{buildError}</span>
+
+                <button
+                  type="button"
+                  onClick={() => setBuildError('')}
+                  aria-label="Dismiss build error"
+                >
+                  ×
+                </button>
+              </div>
+            )}
+
+            {buildMessage && (
+              <div className="alert success-alert" role="status">
+                <span>{buildMessage}</span>
+
+                <button
+                  type="button"
+                  onClick={() => setBuildMessage('')}
+                  aria-label="Dismiss build message"
+                >
+                  ×
+                </button>
+              </div>
+            )}
+
+            <div className="form-footer">
+              <span>
+                {currentBuild
+                  ? `Current build: ${currentBuild.status}`
+                  : 'No active or retained build Job found.'}
+              </span>
+
+              <div className="action-buttons">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={loadBuilds}
+                  disabled={buildLoading}
+                >
+                  {buildLoading ? 'Refreshing...' : '↻ Refresh'}
+                </button>
+
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={startBuild}
+                  disabled={
+                    buildCreating ||
+                    buildLoading ||
+                    Boolean(currentBuild)
+                  }
+                >
+                  {buildCreating ? 'Starting...' : '+ Start Build'}
+                </button>
+              </div>
+            </div>
+
+            <div className="table-wrapper">
+              <table>
+                <thead>
+                  <tr>
+                    <th>BUILD</th>
+                    <th>STATUS</th>
+                    <th>SOURCE</th>
+                    <th>RESULT</th>
+                    <th>ACTIONS</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {builds.map((build) => (
+                    <tr key={build.id}>
+                      <td>
+                        <strong>{build.id}</strong>
+                      </td>
+
+                      <td>
+                        <span
+                          className={`status-badge ${
+                            buildStatusClass(build.status)
+                          }`}
+                        >
+                          <span />
+                          {build.status}
+                        </span>
+                      </td>
+
+                      <td>{build.source_ref || 'Unknown'}</td>
+
+                      <td>
+                        {build.succeeded
+                          ? 'Completed'
+                          : build.failed
+                            ? 'Failed'
+                            : build.active
+                              ? 'In progress'
+                              : 'Waiting'}
+                      </td>
+
+                      <td>
+                        <div className="action-buttons">
+                          <button
+                            type="button"
+                            className="logs-button"
+                            onClick={() => showBuildLogs(build.id)}
+                          >
+                            Logs
+                          </button>
+
+                          <button
+                            type="button"
+                            className="delete-button"
+                            onClick={() => removeBuild(build.id)}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+
+                  {!buildLoading && builds.length === 0 && (
+                    <tr>
+                      <td colSpan="5">
+                        No build Jobs found.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="table-footer">
+              Build status refreshes every 10 seconds.
+              Only one PHOENIX build Job is supported at a time.
+            </div>
+
+            {/* Build logs */}
+            {buildLogsLoading && (
+              <div className="empty-state">
+                Loading build logs...
+              </div>
+            )}
+
+            {buildLogs && (
+              <div className="log-output">
+
+                <div className="section-heading">
+                  <div>
+                    <h3>Build Output</h3>
+
+                    <p>
+                      Build: {buildLogs.build} |
+                      Status: {buildLogs.status}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => setBuildLogs(null)}
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <div className="pod-logs">
+                  <div className="pod-heading">
+                    CHECKOUT SOURCE
+                  </div>
+
+                  <pre>
+                    {buildLogs.checkout_source ||
+                      'Checkout logs are not available yet.'}
+                  </pre>
+                </div>
+
+                <div className="pod-logs">
+                  <div className="pod-heading">
+                    BUILDKIT
+                  </div>
+
+                  <pre>
+                    {buildLogs.buildkit ||
+                      'BuildKit logs are not available yet.'}
+                  </pre>
+                </div>
+
+              </div>
+            )}
 
           </section>
 
@@ -367,14 +897,13 @@ function App() {
             <div className="section-heading">
               <div>
                 <h2>Create New Deployment</h2>
+
                 <p>
                   Deploy a containerized application to Kubernetes.
                 </p>
               </div>
 
-              <span className="panel-tag">
-                NEW APP
-              </span>
+              <span className="panel-tag">NEW APP</span>
             </div>
 
             <form onSubmit={createDeployment}>
@@ -392,8 +921,8 @@ function App() {
                     onChange={updateField}
                     minLength={3}
                     maxLength={40}
-                    pattern="[a-z]([-a-z0-9]*[a-z0-9])?"
-                    title="Use lowercase letters, numbers and hyphens. Start with a letter."
+                    pattern="[a-z][a-z0-9-]*[a-z0-9]"
+                    title="Use lowercase letters, numbers and hyphens."
                     required
                   />
 
@@ -463,7 +992,8 @@ function App() {
 
               <div className="form-footer">
                 <span>
-                  Deployment namespace: <strong>phoenix-apps</strong>
+                  Deployment namespace:{' '}
+                  <strong>phoenix-apps</strong>
                 </span>
 
                 <button
@@ -484,6 +1014,7 @@ function App() {
             <div className="section-heading">
               <div>
                 <h2>Your Applications</h2>
+
                 <p>
                   Monitor and manage your Kubernetes deployments.
                 </p>
@@ -492,7 +1023,7 @@ function App() {
               <button
                 type="button"
                 className="secondary-button"
-                onClick={() => loadDeployments()}
+                onClick={loadDeployments}
               >
                 ↻ Refresh
               </button>
@@ -505,7 +1036,9 @@ function App() {
             ) : deployments.length === 0 ? (
               <div className="empty-state">
                 <div className="empty-icon">▣</div>
+
                 <strong>No deployments found</strong>
+
                 Create your first application using the form above.
               </div>
             ) : (
@@ -632,6 +1165,7 @@ function App() {
               <div className="section-heading">
                 <div>
                   <h2>Application Logs</h2>
+
                   <p>
                     {selectedLogApp} — Latest 100 log lines
                   </p>
@@ -656,12 +1190,13 @@ function App() {
               ) : logs ? (
 
                 <div className="log-output">
-
                   {Array.isArray(logs.logs) && logs.logs.length > 0 ? (
 
                     logs.logs.map((pod, index) => (
-                      <div className="pod-logs" key={pod.pod || index}>
-
+                      <div
+                        className="pod-logs"
+                        key={pod.pod || index}
+                      >
                         <div className="pod-heading">
                           POD: {pod.pod} | STATUS: {pod.status}
                         </div>
@@ -669,14 +1204,12 @@ function App() {
                         <pre>
                           {pod.logs || 'No log output available.'}
                         </pre>
-
                       </div>
                     ))
 
                   ) : (
                     <div>No application logs available.</div>
                   )}
-
                 </div>
 
               ) : (

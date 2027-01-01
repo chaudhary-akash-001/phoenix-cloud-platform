@@ -1,0 +1,56 @@
+
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+
+metadata:
+  name: phoenix-build-manager
+  namespace: phoenix-builds
+
+rules:
+  # Manage PHOENIX build Jobs.
+  - apiGroups:
+      - batch
+    resources:
+      - jobs
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - delete
+
+  # Inspect build worker Pods.
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - get
+      - list
+      - watch
+
+  # Retrieve build worker logs.
+  - apiGroups:
+      - ""
+    resources:
+      - pods/log
+    verbs:
+      - get
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+
+metadata:
+  name: phoenix-build-manager-binding
+  namespace: phoenix-builds
+
+subjects:
+  - kind: ServiceAccount
+    name: phoenix-core
+    namespace: phoenix
+
+roleRef:
+  kind: Role
+  name: phoenix-build-manager
+  apiGroup: rbac.authorization.k8s.io

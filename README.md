@@ -5,7 +5,7 @@
 
 PHOENIX is a cloud platform engineering project designed to simplify application deployment and management through a REST API and web dashboard.
 
-It provides functionality for creating, listing, scaling, retrieving logs for, and deleting containerized applications running on Kubernetes.
+It provides authenticated application management, Kubernetes deployment operations, GitHub repository validation, and a controlled Kubernetes-based container build workflow.
 
 The project demonstrates practical cloud engineering concepts, including containerization, Kubernetes orchestration, API development, frontend development, application logging, resource management, and container security.
 
@@ -51,12 +51,21 @@ The project demonstrates practical cloud engineering concepts, including contain
 | Orchestration | Kubernetes (K3s) |
 | Kubernetes SDK | Python Kubernetes Client |
 | Validation | Pydantic |
+| Authentication | Argon2, SQLite, HTTP-only session cookies |
+| Build workflow | GitHub, Kubernetes Jobs, BuildKit |
 | Version Control | Git and GitHub |
 
 ## Implemented Features
 
 ### Backend
 
+- Session-based authentication with Argon2 password hashing.
+- HTTP-only authentication cookies and session revocation.
+- Persistent SQLite authentication storage using a Kubernetes PVC.
+- Protected API endpoints and allowed-origin checks.
+- Public GitHub repository validation.
+- Controlled Kubernetes Job-based GitHub build workflow using BuildKit.
+- Build status, logs, listing, and deletion endpoints.
 - REST API for application management.
 - Create Kubernetes deployments and services.
 - List PHOENIX-managed applications.
@@ -70,6 +79,8 @@ The project demonstrates practical cloud engineering concepts, including contain
 
 ### Frontend Dashboard
 
+- Authentication screen and session persistence.
+- Signed-in user display and logout.
 - React-based self-service dashboard.
 - Deployment statistics and application status.
 - Application deployment creation form.
@@ -83,12 +94,21 @@ The project demonstrates practical cloud engineering concepts, including contain
 
 ## API Endpoints
 
-Backend API base URL: `http://localhost:8082` when using the local Kubernetes port-forward configuration.
+Backend API base URL: `http://localhost:8090` when using the current local Kubernetes port-forward configuration.
 
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | `/` | Platform information |
 | GET | `/health` | API health check |
+| POST | `/api/v1/auth/login` | Authenticate a user |
+| GET | `/api/v1/auth/me` | Check the current session |
+| POST | `/api/v1/auth/logout` | End the current session |
+| POST | `/api/v1/github/repositories/validate` | Validate a public GitHub repository |
+| POST | `/api/v1/builds` | Start the approved build Job |
+| GET | `/api/v1/builds` | List builds |
+| GET | `/api/v1/builds/{build_name}` | Get build status |
+| GET | `/api/v1/builds/{build_name}/logs` | Retrieve build logs |
+| DELETE | `/api/v1/builds/{build_name}` | Delete a build Job |
 | GET | `/api/v1/deployments` | List applications |
 | POST | `/api/v1/deployments` | Create an application |
 | PATCH | `/api/v1/deployments/{name}/scale` | Scale an application |
@@ -146,7 +166,7 @@ In another terminal, run:
 ```bash
 sudo kubectl port-forward \
   -n phoenix \
-  service/phoenix-core 8082:8000
+  service/phoenix-core 8090:8000
 ```
 
 Keep this terminal open while using the local frontend.
@@ -154,7 +174,7 @@ Keep this terminal open while using the local frontend.
 Verify the API:
 
 ```bash
-curl http://localhost:8082/health
+curl http://localhost:8090/health
 ```
 
 ### Frontend Setup
@@ -178,7 +198,7 @@ Open the dashboard:
 http://localhost:5173/
 ```
 
-The Vite development server proxies `/api` and `/health` requests to the Kubernetes API at `http://127.0.0.1:8082`.
+The Vite development server proxies `/api` and `/health` requests to the Kubernetes API at `http://127.0.0.1:8090`.
 
 The Kubernetes port-forward must remain active for dashboard API requests to work.
 
@@ -225,7 +245,7 @@ These tests demonstrate the core application management workflow in the local de
 ### Create an application
 
 ```bash
-curl -X POST http://localhost:8082/api/v1/deployments \
+curl -X POST http://localhost:8090/api/v1/deployments \
   -H "Content-Type: application/json" \
   -d '{
     "name": "my-nginx",
@@ -238,14 +258,14 @@ curl -X POST http://localhost:8082/api/v1/deployments \
 ### List applications
 
 ```bash
-curl http://localhost:8082/api/v1/deployments
+curl http://localhost:8090/api/v1/deployments
 ```
 
 ### Scale an application
 
 ```bash
 curl -X PATCH \
-  http://localhost:8082/api/v1/deployments/my-nginx/scale \
+  http://localhost:8090/api/v1/deployments/my-nginx/scale \
   -H "Content-Type: application/json" \
   -d '{"replicas": 2}'
 ```
@@ -253,17 +273,27 @@ curl -X PATCH \
 ### Retrieve application logs
 
 ```bash
-curl "http://localhost:8082/api/v1/deployments/my-nginx/logs?tail_lines=100"
+curl "http://localhost:8090/api/v1/deployments/my-nginx/logs?tail_lines=100"
 ```
 
 ### Delete an application
 
 ```bash
 curl -X DELETE \
-  http://localhost:8082/api/v1/deployments/my-nginx
+  http://localhost:8090/api/v1/deployments/my-nginx
 ```
 
 **Warning:** Create, scale, and delete API requests modify actual Kubernetes resources.
+
+## Authentication and Build Workflow
+
+PHOENIX includes a local user authentication system with Argon2 password hashing, SQLite-backed user and session records, HTTP-only session cookies, and session expiration.
+
+The authentication database is stored on a persistent Kubernetes volume. The initial administrator account is created using the backend's `create_admin.py` utility. Passwords should never be committed to Git or included in project documentation.
+
+The GitHub integration validates public repository URLs and provides a controlled build Job using a fixed Kubernetes manifest and BuildKit. The current workflow exports an OCI image archive; automatic image publishing and application deployment are not implemented.
+
+The build workflow is implemented in the source code, but a complete fresh GitHub-to-build end-to-end run remains to be verified.
 
 ## Security Practices
 
@@ -280,7 +310,7 @@ PHOENIX incorporates several Kubernetes security controls:
 
 ## Current Project Status
 
-**Version:** 0.7.0 (end-to-end verification completed; release pending)
+**Development version:** 0.8.0 (authentication and build workflow added; release pending review)
 
 Implemented and verified:
 
@@ -293,6 +323,9 @@ Implemented and verified:
 - React self-service cloud dashboard.
 - Dashboard integration with the FastAPI backend.
 - Dashboard Create, Scale, and Delete operations.
+- User authentication and session management.
+- Persistent authentication database storage.
+- GitHub repository validation and controlled build Job implementation.
 - Application status and deployment statistics.
 - Frontend ESLint and production build checks.
 - End-to-end testing on a local K3s cluster.
@@ -302,8 +335,8 @@ Implemented and verified:
 - Designed and tested on a single-node local K3s cluster.
 - Container images are currently restricted to Docker Hub.
 - Replica count is limited to 1–3 through API validation.
-- GitHub repository integration is not implemented.
-- Automated Docker image builds are not implemented.
+- GitHub builds currently export an OCI archive and do not automatically publish or deploy images.
+- Full end-to-end verification of the new GitHub build workflow remains outstanding.
 - Production AWS deployment is not implemented.
 - Automated autoscaling and monitoring are planned, not implemented.
 - End-to-end verification has been performed locally; production-scale testing remains outstanding.
@@ -319,8 +352,9 @@ Implemented and verified:
 - [x] React-based cloud dashboard
 - [x] Frontend-to-backend API integration
 - [x] End-to-end testing of dashboard deployment controls
-- [ ] GitHub repository integration
-- [ ] Automated Docker image builds
+- [x] GitHub repository validation
+- [x] Controlled Kubernetes build Job implementation
+- [ ] Automated image publishing and deployment
 - [ ] Application routing and custom URLs
 - [ ] Prometheus and Grafana monitoring
 - [ ] Automated autoscaling

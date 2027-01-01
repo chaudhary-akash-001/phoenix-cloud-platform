@@ -1,4 +1,3 @@
-
 # PHOENIX — Build Your Own Cloud Platform
 
 **A self-service cloud deployment platform built with React, Python, FastAPI, Docker, and Kubernetes.**
@@ -36,6 +35,22 @@ The project demonstrates practical cloud engineering concepts, including contain
               |
          Container Logs
 ```
+
+## Application Screenshots
+
+### Login
+![PHOENIX Login](docs/screenshots/login.png)
+
+### Cloud Dashboard
+![PHOENIX Dashboard](docs/screenshots/dashboard.png)
+
+### Build Management
+![PHOENIX Build Management](docs/screenshots/build-management.png)
+
+### Deployment Management
+![PHOENIX Deployments](docs/screenshots/deployments.png)
+
+---
 
 ## Technology Stack
 
@@ -310,7 +325,7 @@ PHOENIX incorporates several Kubernetes security controls:
 
 ## Current Project Status
 
-**Development version:** 0.8.0 (authentication and build workflow added; release pending review)
+**Development version:** 0.8.0 (authentication and build workflow; published GitHub tag: v0.8.0)
 
 Implemented and verified:
 
